@@ -47,6 +47,12 @@ For a new feature:
 4. Run tests.
 5. Update documentation if behavior changes.
 
+## Python Environment and Packages
+
+- If a Python virtual environment does not already exist, create it with the name `cx_wellio`.
+- Install required packages using the Tsinghua PyPI mirror:
+  `pip install -i https://pypi.tuna.tsinghua.edu.cn/simple <package-name>`
+
 ## Quality
 
 Prefer:
