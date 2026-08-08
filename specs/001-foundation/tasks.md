@@ -1,9 +1,9 @@
 # Tasks
 
-- [ ] Create Python project structure
-- [ ] Configure package management
-- [ ] Add CLI framework
-- [ ] Add basic models
-- [ ] Add format detection interface
-- [ ] Add initial tests
-- [ ] Update README
+- [x] Create Python project structure
+- [x] Configure package management
+- [x] Add CLI framework
+- [x] Add basic models
+- [x] Add format detection interface
+- [x] Add initial tests
+- [x] Update README
