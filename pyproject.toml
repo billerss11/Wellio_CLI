@@ -9,6 +9,7 @@ description = "Offline tools for inspecting and converting oilfield well-log dat
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "lasio>=0.32,<0.33",
     "typer>=0.12",
 ]
 

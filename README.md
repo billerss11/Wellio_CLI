@@ -22,13 +22,40 @@ Show the available commands:
 wellio --help
 ```
 
-Detect a file format from its extension:
+Inspect a LAS file:
+
+```powershell
+wellio info example.las
+```
+
+The command displays well identity, company and service information,
+location, coordinates, index type and range, and curve definitions.
+
+Detect a file format from its extension without reading it:
 
 ```powershell
 wellio detect example.las
 ```
 
 Supported extensions are `.las`, `.dlis`, `.witsml`, and `.xml`.
+LAS is currently the only implemented reader.
+
+## Python API
+
+```python
+from wellio import open_log
+
+dataset = open_log("example.las")
+
+print(dataset.metadata["well_name"])
+print(dataset.index_kind)
+print(dataset.index)
+print(dataset.curves)
+```
+
+`Dataset.native` retains the complete `lasio.LASFile`, including native LAS
+sections and parameters. Normalized curves retain their original mnemonics,
+including files where lasio must disambiguate duplicate names.
 
 ## Tests
 
@@ -38,6 +65,6 @@ pytest
 
 ## Current status
 
-The foundation includes the package layout, CLI entry point, common dataset
-models, and format detection. Format-specific parsers and exporters will be
-added in later milestones.
+Wellio reads LAS 2.0 files with depth, numeric-time, and timestamp-string
+indexes. Verified examples use unwrapped (`WRAP=NO`) data. LAS 1.2, LAS 3.0,
+wrapped LAS data, DLIS, WITSML, and exporters remain future milestones.
