@@ -70,6 +70,13 @@ The model should represent:
 - Data
 - Metadata
 
+LAS metadata sections are stored as ordered groups of items rather than maps.
+This preserves repeated mnemonics and raw text sections. The native parser
+object remains available for format-specific access.
+
+Tabular conversion is lazy. Reading a file does not create a Pandas DataFrame;
+interfaces request one only when selecting, analyzing, or exporting data.
+
 However, native information must remain available.
 
 Example:

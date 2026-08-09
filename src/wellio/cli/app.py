@@ -1,17 +1,53 @@
 """Wellio command-line application."""
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from wellio.core import detect_format, open_log
+from wellio.core import (
+    CurveSummary,
+    detect_format,
+    open_log,
+    parse_row_slice,
+    select_dataframe,
+    summarize_curve,
+)
+from wellio.exporters import (
+    dataframe_csv,
+    dataframe_json,
+    inspection_json,
+    inspection_text,
+)
 from wellio.models import Dataset
 
 app = typer.Typer(
     help="Inspect and convert oilfield well-log files.",
     no_args_is_help=True,
 )
+
+
+class InspectionOutput(StrEnum):
+    """Supported exhaustive inspection output formats."""
+
+    TEXT = "text"
+    JSON = "json"
+
+
+class CurveOutput(StrEnum):
+    """Supported single-curve output formats."""
+
+    TEXT = "text"
+    CSV = "csv"
+    JSON = "json"
+
+
+class DataOutput(StrEnum):
+    """Supported tabular extraction output formats."""
+
+    CSV = "csv"
+    JSON = "json"
 
 
 @app.callback()
@@ -57,6 +93,158 @@ def info(
         raise typer.Exit(code=1) from exc
 
     _display_dataset_info(dataset)
+
+
+@app.command()
+def inspect(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Well-log file to inspect exhaustively.",
+        ),
+    ],
+    output_format: Annotated[
+        InspectionOutput,
+        typer.Option("--format", "-f", help="Inspection output format."),
+    ] = InspectionOutput.TEXT,
+) -> None:
+    """Display every parsed metadata section and item in FILE."""
+
+    try:
+        dataset = open_log(file)
+        output = (
+            inspection_json(dataset)
+            if output_format is InspectionOutput.JSON
+            else inspection_text(dataset)
+        )
+    except Exception as exc:
+        _exit_with_error(exc)
+    typer.echo(output, nl=False)
+
+
+@app.command()
+def curve(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Well-log file containing the curve.",
+        ),
+    ],
+    curve_name: Annotated[str, typer.Argument(help="Curve mnemonic to query.")],
+    start: Annotated[
+        str | None,
+        typer.Option("--start", help="Inclusive primary-index start value."),
+    ] = None,
+    stop: Annotated[
+        str | None,
+        typer.Option("--stop", help="Inclusive primary-index stop value."),
+    ] = None,
+    rows: Annotated[
+        str | None,
+        typer.Option("--rows", help="Zero-based, half-open START:STOP row slice."),
+    ] = None,
+    output_format: Annotated[
+        CurveOutput,
+        typer.Option("--format", "-f", help="Curve output format."),
+    ] = CurveOutput.TEXT,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", dir_okay=False, help="Write output to PATH."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite an existing output file."),
+    ] = False,
+) -> None:
+    """Describe one curve over a depth, time, or row interval."""
+
+    try:
+        dataset = open_log(file)
+        row_slice = parse_row_slice(rows) if rows is not None else None
+        summary, frame = summarize_curve(
+            dataset,
+            curve_name,
+            start=start,
+            stop=stop,
+            rows=row_slice,
+        )
+        if output_format is CurveOutput.CSV:
+            rendered = dataframe_csv(frame)
+        elif output_format is CurveOutput.JSON:
+            rendered = dataframe_json(frame)
+        else:
+            rendered = _format_curve_summary(dataset, summary)
+        _emit_or_write(rendered, output=output, force=force)
+    except Exception as exc:
+        _exit_with_error(exc)
+
+
+@app.command()
+def extract(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Well-log file containing data to extract.",
+        ),
+    ],
+    curve_names: Annotated[
+        list[str] | None,
+        typer.Option("--curve", "-c", help="Curve to include; repeat as needed."),
+    ] = None,
+    start: Annotated[
+        str | None,
+        typer.Option("--start", help="Inclusive primary-index start value."),
+    ] = None,
+    stop: Annotated[
+        str | None,
+        typer.Option("--stop", help="Inclusive primary-index stop value."),
+    ] = None,
+    rows: Annotated[
+        str | None,
+        typer.Option("--rows", help="Zero-based, half-open START:STOP row slice."),
+    ] = None,
+    output_format: Annotated[
+        DataOutput,
+        typer.Option("--format", "-f", help="Extraction output format."),
+    ] = DataOutput.CSV,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", dir_okay=False, help="Write output to PATH."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite an existing output file."),
+    ] = False,
+) -> None:
+    """Extract selected curve data as CSV or JSON."""
+
+    try:
+        dataset = open_log(file)
+        row_slice = parse_row_slice(rows) if rows is not None else None
+        frame = select_dataframe(
+            dataset,
+            curve_names,
+            start=start,
+            stop=stop,
+            rows=row_slice,
+        )
+        rendered = (
+            dataframe_json(frame)
+            if output_format is DataOutput.JSON
+            else dataframe_csv(frame)
+        )
+        _emit_or_write(rendered, output=output, force=force)
+    except Exception as exc:
+        _exit_with_error(exc)
 
 
 def _display_dataset_info(dataset: Dataset) -> None:
@@ -120,3 +308,79 @@ def _display_value(value: object) -> str:
     if value is None or (isinstance(value, str) and not value.strip()):
         return "Not available"
     return str(value)
+
+
+def _format_curve_summary(dataset: Dataset, summary: CurveSummary) -> str:
+    """Format a concise human answer for one curve interval."""
+
+    index = dataset.index
+    index_kind = dataset.index_kind.value if dataset.index_kind else "unknown"
+    index_name = index.mnemonic if index else "Not available"
+    index_unit = _display_value(index.unit if index else None)
+    lines = [
+        f"File: {dataset.source}",
+        f"Well: {_display_value(dataset.metadata.get('well_name'))}",
+        f"Index: {index_name} [{index_unit}]",
+        f"Index type: {index_kind}",
+        f"Selected range: {summary.index_start} to {summary.index_stop}",
+        "",
+        f"Curve: {summary.curve.mnemonic}",
+        f"Original mnemonic: {_display_value(summary.curve.original_mnemonic)}",
+        f"Unit: {_display_value(summary.curve.unit)}",
+        f"Description: {_display_value(summary.curve.description)}",
+        f"Points: {summary.total_points}",
+        f"Valid: {summary.valid_points}",
+        f"Missing: {summary.missing_points}",
+        f"Completeness: {summary.completeness:.1f}%",
+        f"First value: {_summary_value(summary.first_value)}",
+        f"Last value: {_summary_value(summary.last_value)}",
+    ]
+    if summary.is_numeric:
+        lines.extend(
+            (
+                f"Minimum: {_summary_value(summary.minimum)}",
+                f"Maximum: {_summary_value(summary.maximum)}",
+                f"Mean: {_summary_value(summary.mean)}",
+                f"Median: {_summary_value(summary.median)}",
+                "Sample standard deviation: "
+                f"{_summary_value(summary.standard_deviation)}",
+            )
+        )
+    else:
+        lines.append(f"Unique values: {summary.unique_values}")
+    return "\n".join(lines) + "\n"
+
+
+def _summary_value(value: object) -> str:
+    """Format summary values without displaying NaN as meaningful data."""
+
+    if value is None:
+        return "Not available"
+    try:
+        if bool(value != value):
+            return "Not available"
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    return str(value)
+
+
+def _emit_or_write(rendered: str, *, output: Path | None, force: bool) -> None:
+    """Write rendered output to stdout or an explicitly selected file."""
+
+    if output is None:
+        typer.echo(rendered, nl=False)
+        return
+    if output.exists() and not force:
+        raise FileExistsError(f"Output file already exists: {output}; use --force")
+    if not output.parent.exists():
+        raise FileNotFoundError(f"Output directory does not exist: {output.parent}")
+    output.write_text(rendered, encoding="utf-8", newline="")
+
+
+def _exit_with_error(exc: Exception) -> None:
+    """Report a command error consistently and stop execution."""
+
+    typer.echo(f"Error: {exc}", err=True)
+    raise typer.Exit(code=1) from exc

@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "lasio>=0.32,<0.33",
+    "pandas>=3.0,<4",
     "typer>=0.12",
 ]
 

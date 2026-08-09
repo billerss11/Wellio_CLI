@@ -6,15 +6,14 @@ feature directory under `specs/`.
 
 ## Next
 
-No feature has been prioritized yet.
+- [ ] DLIS reading
 
 ## Later
 
-- [ ] LAS reading
-- [ ] DLIS reading
+- [x] LAS reading, complete inspection, curve queries, and CSV/JSON extraction
 - [ ] WITSML log reading
-- [ ] Metadata and curve/channel inspection
-- [ ] CSV, JSON, and Parquet export
+- [ ] DLIS and WITSML metadata and curve/channel inspection
+- [ ] Parquet export
 
 ## Open Questions
 

@@ -5,7 +5,14 @@ from typing import Any
 
 import lasio
 
-from wellio.models import Curve, Dataset, IndexKind, WellLogFormat
+from wellio.models import (
+    Curve,
+    Dataset,
+    IndexKind,
+    MetadataItem,
+    MetadataSection,
+    WellLogFormat,
+)
 
 _METADATA_ALIASES = {
     "well_name": ("WELL",),
@@ -63,6 +70,7 @@ def read_las(path: str | Path) -> Dataset:
         index=index,
         index_kind=_classify_index(index),
         metadata=_extract_metadata(native),
+        sections=_extract_sections(native),
         native=native,
     )
 
@@ -73,9 +81,7 @@ def _to_curve(curve: Any) -> Curve:
     mnemonic = str(curve.mnemonic)
     return Curve(
         mnemonic=mnemonic,
-        original_mnemonic=str(
-            getattr(curve, "original_mnemonic", None) or mnemonic
-        ),
+        original_mnemonic=str(getattr(curve, "original_mnemonic", None) or mnemonic),
         unit=str(curve.unit) if curve.unit else None,
         description=str(curve.descr) if curve.descr else None,
         values=curve.data,
@@ -126,19 +132,54 @@ def _extract_metadata(native: lasio.LASFile) -> dict[str, object]:
     )
     metadata.update(
         {
-            "las_version": _header_value(
-                native, ("VERS",), ("Version",), null_value
-            ),
-            "wrap": _header_value(
-                native, ("WRAP",), ("Version",), null_value
-            ),
-            "delimiter": _header_value(
-                native, ("DLM",), ("Version",), null_value
-            ),
+            "las_version": _header_value(native, ("VERS",), ("Version",), null_value),
+            "wrap": _header_value(native, ("WRAP",), ("Version",), null_value),
+            "delimiter": _header_value(native, ("DLM",), ("Version",), null_value),
             "null_value": _to_python_scalar(null_value),
         }
     )
     return metadata
+
+
+def _extract_sections(native: lasio.LASFile) -> list[MetadataSection]:
+    """Preserve every lasio section item in native order."""
+
+    sections: list[MetadataSection] = []
+    for section_name, native_section in native.sections.items():
+        if isinstance(native_section, str):
+            sections.append(MetadataSection(name=section_name, text=native_section))
+            continue
+
+        items: list[MetadataItem] = []
+        try:
+            iterator = iter(native_section)
+        except TypeError as exc:
+            raise TypeError(
+                f"Unsupported LAS section {section_name!r}: "
+                f"{type(native_section).__name__}"
+            ) from exc
+
+        for native_item in iterator:
+            if not hasattr(native_item, "mnemonic"):
+                raise TypeError(
+                    f"Unsupported item in LAS section {section_name!r}: "
+                    f"{type(native_item).__name__}"
+                )
+            mnemonic = str(native_item.mnemonic)
+            original = getattr(native_item, "original_mnemonic", None)
+            unit = getattr(native_item, "unit", None)
+            description = getattr(native_item, "descr", None)
+            items.append(
+                MetadataItem(
+                    mnemonic=mnemonic,
+                    original_mnemonic=str(original) if original is not None else None,
+                    value=_to_python_scalar(getattr(native_item, "value", None)),
+                    unit=str(unit) if unit is not None else None,
+                    description=(str(description) if description is not None else None),
+                )
+            )
+        sections.append(MetadataSection(name=section_name, items=items))
+    return sections
 
 
 def _header_value(

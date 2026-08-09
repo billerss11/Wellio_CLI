@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from wellio import IndexKind, WellLogFormat, open_log
+from wellio.exporters import inspection_payload
 
 SAMPLE_DIR = Path(__file__).parents[1] / "Files" / "Testing example files"
 
@@ -97,14 +98,90 @@ def test_preserves_duplicate_curve_mnemonics() -> None:
 
 
 def test_preserves_timestamp_string_index() -> None:
-    dataset = open_log(
-        SAMPLE_DIR / "Woodside_Larsen-1_Drilling_Mechanics_Run6.las"
-    )
+    dataset = open_log(SAMPLE_DIR / "Woodside_Larsen-1_Drilling_Mechanics_Run6.las")
 
     assert dataset.index_kind is IndexKind.TIME
     assert dataset.index is not None
     assert dataset.index.values[0] == "07:30:00/18-Jan-2010"
     assert dataset.index.values[-1] == "22:00:00/20-Jan-2010"
+
+
+@pytest.mark.parametrize("path", sorted(SAMPLE_DIR.glob("*.las")))
+def test_preserves_every_native_section_item(path: Path) -> None:
+    dataset = open_log(path)
+
+    assert [section.name for section in dataset.sections] == list(
+        dataset.native.sections
+    )
+    for section, (native_name, native_section) in zip(
+        dataset.sections,
+        dataset.native.sections.items(),
+        strict=True,
+    ):
+        assert section.name == native_name
+        if isinstance(native_section, str):
+            assert section.text == native_section
+            assert section.items == []
+            continue
+
+        assert section.text is None
+        assert len(section.items) == len(native_section)
+        for item, native_item in zip(section.items, native_section, strict=True):
+            assert item.mnemonic == str(native_item.mnemonic)
+            native_original = getattr(native_item, "original_mnemonic", None)
+            assert item.original_mnemonic == (
+                str(native_original) if native_original is not None else None
+            )
+            assert item.value == native_item.value
+            assert item.unit == str(native_item.unit)
+            assert item.description == str(native_item.descr)
+
+
+def test_section_model_preserves_duplicate_mnemonics_and_other_text() -> None:
+    duplicate_dataset = open_log(
+        SAMPLE_DIR
+        / "WOODSIDE_VNA-H5ST1_VISION-SCOPE-SERVICE_1200-4227m_DrilledData.las"
+    )
+    curves = next(
+        section for section in duplicate_dataset.sections if section.name == "Curves"
+    )
+    assert [
+        item.mnemonic for item in curves.items if item.original_mnemonic == "GR"
+    ] == ["GR:1", "GR:2", "GR:3"]
+
+    other_dataset = open_log(SAMPLE_DIR / "AC772_001_ST00BP00_FTEX_R2D3_32.las")
+    other = next(
+        section for section in other_dataset.sections if section.name == "Other"
+    )
+    assert other.text == other_dataset.native.sections["Other"]
+    assert len(other.text) == 752
+
+
+@pytest.mark.parametrize("path", sorted(SAMPLE_DIR.glob("*.las")))
+def test_inspection_payload_contains_every_section_item_once(path: Path) -> None:
+    dataset = open_log(path)
+
+    payload_sections = inspection_payload(dataset)["sections"]
+
+    assert isinstance(payload_sections, list)
+    assert [section["name"] for section in payload_sections] == [
+        section.name for section in dataset.sections
+    ]
+    for payload_section, section in zip(
+        payload_sections, dataset.sections, strict=True
+    ):
+        if section.text is not None:
+            assert payload_section == {
+                "name": section.name,
+                "kind": "text",
+                "text": section.text,
+            }
+            continue
+        payload_items = payload_section["items"]
+        assert len(payload_items) == len(section.items)
+        assert [item["mnemonic"] for item in payload_items] == [
+            item.mnemonic for item in section.items
+        ]
 
 
 def test_open_log_rejects_unimplemented_format(tmp_path: Path) -> None:

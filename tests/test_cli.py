@@ -1,10 +1,44 @@
+import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from wellio.cli import app
 
 runner = CliRunner()
+
+
+@pytest.fixture
+def small_las(tmp_path: Path) -> Path:
+    path = tmp_path / "small.las"
+    path.write_text(
+        """~Version Information
+VERS. 2.0 : CWLS LAS version
+WRAP. NO  : One line per depth step
+~Well Information
+STRT.M 1000     : Start
+STOP.M 1002     : Stop
+STEP.M 1        : Step
+NULL. -999.25   : Null value
+WELL. Demo Well : Well name
+COMP. Demo Co   : Company
+~Parameter Information
+RUN. 1          : Run number
+~Curve Information
+DEPT.M   : Depth
+GR.API   : Gamma ray
+RHOB.G/C3 : Bulk density
+~Other Information
+Preserve this raw note.
+~ASCII
+1000 50 2.40
+1001 -999.25 2.50
+1002 70 2.60
+""",
+        encoding="ascii",
+    )
+    return path
 
 
 def test_help() -> None:
@@ -42,3 +76,111 @@ def test_info_command() -> None:
     assert "Rows: 2513" in result.output
     assert "Curves: 18" in result.output
     assert "- TIME:1 [S]: System time since record start" in result.output
+
+
+def test_inspect_json_contains_all_sections_and_raw_text(small_las: Path) -> None:
+    result = runner.invoke(app, ["inspect", str(small_las), "--format", "json"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert [section["name"] for section in payload["sections"]] == [
+        "Version",
+        "Well",
+        "Curves",
+        "Parameter",
+        "Other",
+    ]
+    other = next(
+        section for section in payload["sections"] if section["name"] == "Other"
+    )
+    assert "Preserve this raw note." in other["text"]
+    curves = next(
+        section for section in payload["sections"] if section["name"] == "Curves"
+    )
+    assert curves["items"][1]["description"] == "Gamma ray"
+
+
+def test_curve_command_answers_for_depth_interval(small_las: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["curve", str(small_las), "GR", "--start", "1000", "--stop", "1002"],
+    )
+
+    assert result.exit_code == 0
+    assert "Index type: depth" in result.output
+    assert "Description: Gamma ray" in result.output
+    assert "Points: 3" in result.output
+    assert "Valid: 2" in result.output
+    assert "Missing: 1" in result.output
+    assert "Mean: 60" in result.output
+
+
+def test_curve_csv_returns_index_and_selected_values(small_las: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["curve", str(small_las), "GR", "--rows", "0:2", "--format", "csv"],
+    )
+
+    assert result.exit_code == 0
+    assert result.output.splitlines() == ["DEPT,GR", "1000.0,50.0", "1001.0,"]
+
+
+def test_extract_json_selects_curves_and_uses_null(small_las: Path) -> None:
+    result = runner.invoke(
+        app,
+        [
+            "extract",
+            str(small_las),
+            "--curve",
+            "GR",
+            "--curve",
+            "RHOB",
+            "--format",
+            "json",
+        ],
+    )
+
+    assert result.exit_code == 0
+    rows = json.loads(result.output)
+    assert list(rows[0]) == ["DEPT", "GR", "RHOB"]
+    assert rows[1]["GR"] is None
+    assert rows[2]["RHOB"] == 2.6
+
+
+def test_extract_defaults_to_all_curves(small_las: Path) -> None:
+    result = runner.invoke(app, ["extract", str(small_las), "--rows", "0:1"])
+
+    assert result.exit_code == 0
+    assert result.output.splitlines() == ["DEPT,GR,RHOB", "1000.0,50.0,2.4"]
+
+
+def test_extract_refuses_overwrite_without_force(
+    small_las: Path, tmp_path: Path
+) -> None:
+    output = tmp_path / "result.csv"
+    first = runner.invoke(
+        app,
+        ["extract", str(small_las), "--rows", "0:1", "--output", str(output)],
+    )
+    second = runner.invoke(
+        app,
+        ["extract", str(small_las), "--rows", "0:1", "--output", str(output)],
+    )
+    forced = runner.invoke(
+        app,
+        [
+            "extract",
+            str(small_las),
+            "--rows",
+            "1:2",
+            "--output",
+            str(output),
+            "--force",
+        ],
+    )
+
+    assert first.exit_code == 0
+    assert second.exit_code == 1
+    assert "already exists" in second.output
+    assert forced.exit_code == 0
+    assert "1001.0" in output.read_text(encoding="utf-8")
