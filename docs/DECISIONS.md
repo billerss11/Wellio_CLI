@@ -167,3 +167,35 @@ Consequences:
 
 Format writing is outside the initial scope unless a future specification
 explicitly adds it.
+
+---
+
+## ADR-006 Hierarchical Files and Frame Datasets
+
+Date: 2026-08-10
+
+Status: Accepted
+
+Context:
+
+A physical DLIS file can contain multiple logical files, and each logical file
+can contain multiple independently indexed frames. The existing `Dataset`
+model represents one indexed table and cannot safely represent that hierarchy.
+DLIS curve data also depends on an open `dlisio` physical file.
+
+Decision:
+
+Add a context-managed `WellLogFile` containing ordered `LogicalFile` objects,
+with each frame represented by one existing `Dataset`. `open_file` is the
+hierarchical API. `open_log` remains the LAS compatibility API.
+
+Reason:
+
+This mirrors the native format without flattening or silently selecting data,
+and it allows large DLIS frame arrays to remain lazy.
+
+Consequences:
+
+DLIS callers use `with open_file(path)`. Native DLIS objects and unloaded curve
+values are valid only while that context is open. CLI commands own the context
+for their full operation.
