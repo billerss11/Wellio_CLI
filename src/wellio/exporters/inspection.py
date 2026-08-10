@@ -6,11 +6,23 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from wellio.models import Dataset
+from wellio.exporters.dlis_inspection import (
+    dlis_inspection_payload,
+    dlis_inspection_text,
+)
+from wellio.models import Dataset, WellLogFile, WellLogFormat
 
 
-def inspection_payload(dataset: Dataset) -> dict[str, object]:
+def inspection_payload(
+    dataset: Dataset | WellLogFile,
+    logical_file: int | None = None,
+) -> dict[str, object]:
     """Build a JSON-safe, ordered representation of parsed dataset metadata."""
+
+    if isinstance(dataset, WellLogFile):
+        if dataset.format is WellLogFormat.DLIS:
+            return dlis_inspection_payload(dataset, logical_file)
+        dataset = dataset.get_dataset(logical_file, None)
 
     index = dataset.index
     return {
@@ -58,12 +70,15 @@ def inspection_payload(dataset: Dataset) -> dict[str, object]:
     }
 
 
-def inspection_json(dataset: Dataset) -> str:
+def inspection_json(
+    dataset: Dataset | WellLogFile,
+    logical_file: int | None = None,
+) -> str:
     """Serialize complete parsed metadata as readable JSON."""
 
     return (
         json.dumps(
-            inspection_payload(dataset),
+            inspection_payload(dataset, logical_file),
             ensure_ascii=False,
             indent=2,
             allow_nan=False,
@@ -72,8 +87,16 @@ def inspection_json(dataset: Dataset) -> str:
     )
 
 
-def inspection_text(dataset: Dataset) -> str:
+def inspection_text(
+    dataset: Dataset | WellLogFile,
+    logical_file: int | None = None,
+) -> str:
     """Serialize complete parsed metadata as readable terminal text."""
+
+    if isinstance(dataset, WellLogFile) and dataset.format is WellLogFormat.DLIS:
+        return dlis_inspection_text(dataset, logical_file)
+    if isinstance(dataset, WellLogFile):
+        dataset = dataset.get_dataset(logical_file, None)
 
     lines = [
         f"File: {dataset.source}",

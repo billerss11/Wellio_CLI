@@ -1,5 +1,6 @@
 """Wellio command-line application."""
 
+from collections import Counter
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -9,7 +10,7 @@ import typer
 from wellio.core import (
     CurveSummary,
     detect_format,
-    open_log,
+    open_file,
     parse_row_slice,
     select_dataframe,
     summarize_curve,
@@ -20,7 +21,7 @@ from wellio.exporters import (
     inspection_json,
     inspection_text,
 )
-from wellio.models import Dataset
+from wellio.models import Dataset, WellLogFile, WellLogFormat
 
 app = typer.Typer(
     help="Inspect and convert oilfield well-log files.",
@@ -87,12 +88,14 @@ def info(
     """Display well, index, and curve information for FILE."""
 
     try:
-        dataset = open_log(file)
+        with open_file(file) as well_file:
+            if well_file.format is WellLogFormat.DLIS:
+                _display_dlis_info(well_file)
+            else:
+                _display_dataset_info(well_file.get_dataset())
     except Exception as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-
-    _display_dataset_info(dataset)
 
 
 @app.command()
@@ -110,16 +113,28 @@ def inspect(
         InspectionOutput,
         typer.Option("--format", "-f", help="Inspection output format."),
     ] = InspectionOutput.TEXT,
+    logical_file: Annotated[
+        int | None,
+        typer.Option(
+            "--logical-file",
+            help="Zero-based DLIS logical-file index to inspect.",
+        ),
+    ] = None,
 ) -> None:
     """Display every parsed metadata section and item in FILE."""
 
     try:
-        dataset = open_log(file)
-        output = (
-            inspection_json(dataset)
-            if output_format is InspectionOutput.JSON
-            else inspection_text(dataset)
-        )
+        with open_file(file) as well_file:
+            inspection_source: Dataset | WellLogFile = (
+                well_file
+                if well_file.format is WellLogFormat.DLIS
+                else well_file.get_dataset(logical_file, None)
+            )
+            output = (
+                inspection_json(inspection_source, logical_file)
+                if output_format is InspectionOutput.JSON
+                else inspection_text(inspection_source, logical_file)
+            )
     except Exception as exc:
         _exit_with_error(exc)
     typer.echo(output, nl=False)
@@ -137,6 +152,14 @@ def curve(
         ),
     ],
     curve_name: Annotated[str, typer.Argument(help="Curve mnemonic to query.")],
+    logical_file: Annotated[
+        int | None,
+        typer.Option("--logical-file", help="Zero-based DLIS logical-file index."),
+    ] = None,
+    frame: Annotated[
+        int | None,
+        typer.Option("--frame", help="Zero-based DLIS frame index."),
+    ] = None,
     start: Annotated[
         str | None,
         typer.Option("--start", help="Inclusive primary-index start value."),
@@ -165,22 +188,23 @@ def curve(
     """Describe one curve over a depth, time, or row interval."""
 
     try:
-        dataset = open_log(file)
-        row_slice = parse_row_slice(rows) if rows is not None else None
-        summary, frame = summarize_curve(
-            dataset,
-            curve_name,
-            start=start,
-            stop=stop,
-            rows=row_slice,
-        )
-        if output_format is CurveOutput.CSV:
-            rendered = dataframe_csv(frame)
-        elif output_format is CurveOutput.JSON:
-            rendered = dataframe_json(frame)
-        else:
-            rendered = _format_curve_summary(dataset, summary)
-        _emit_or_write(rendered, output=output, force=force)
+        with open_file(file) as well_file:
+            dataset = well_file.get_dataset(logical_file, frame)
+            row_slice = parse_row_slice(rows) if rows is not None else None
+            summary, selected_frame = summarize_curve(
+                dataset,
+                curve_name,
+                start=start,
+                stop=stop,
+                rows=row_slice,
+            )
+            if output_format is CurveOutput.CSV:
+                rendered = dataframe_csv(selected_frame)
+            elif output_format is CurveOutput.JSON:
+                rendered = dataframe_json(selected_frame)
+            else:
+                rendered = _format_curve_summary(dataset, summary)
+            _emit_or_write(rendered, output=output, force=force)
     except Exception as exc:
         _exit_with_error(exc)
 
@@ -199,6 +223,14 @@ def extract(
     curve_names: Annotated[
         list[str] | None,
         typer.Option("--curve", "-c", help="Curve to include; repeat as needed."),
+    ] = None,
+    logical_file: Annotated[
+        int | None,
+        typer.Option("--logical-file", help="Zero-based DLIS logical-file index."),
+    ] = None,
+    frame: Annotated[
+        int | None,
+        typer.Option("--frame", help="Zero-based DLIS frame index."),
     ] = None,
     start: Annotated[
         str | None,
@@ -228,21 +260,22 @@ def extract(
     """Extract selected curve data as CSV or JSON."""
 
     try:
-        dataset = open_log(file)
-        row_slice = parse_row_slice(rows) if rows is not None else None
-        frame = select_dataframe(
-            dataset,
-            curve_names,
-            start=start,
-            stop=stop,
-            rows=row_slice,
-        )
-        rendered = (
-            dataframe_json(frame)
-            if output_format is DataOutput.JSON
-            else dataframe_csv(frame)
-        )
-        _emit_or_write(rendered, output=output, force=force)
+        with open_file(file) as well_file:
+            dataset = well_file.get_dataset(logical_file, frame)
+            row_slice = parse_row_slice(rows) if rows is not None else None
+            selected_frame = select_dataframe(
+                dataset,
+                curve_names,
+                start=start,
+                stop=stop,
+                rows=row_slice,
+            )
+            rendered = (
+                dataframe_json(selected_frame)
+                if output_format is DataOutput.JSON
+                else dataframe_csv(selected_frame)
+            )
+            _emit_or_write(rendered, output=output, force=force)
     except Exception as exc:
         _exit_with_error(exc)
 
@@ -290,6 +323,50 @@ def _display_dataset_info(dataset: Dataset) -> None:
         unit = _display_value(curve.unit)
         description = _display_value(curve.description)
         typer.echo(f"- {curve.mnemonic} [{unit}]: {description}")
+
+
+def _display_dlis_info(well_file: WellLogFile) -> None:
+    """Write DLIS hierarchy and metadata without loading frame samples."""
+
+    typer.echo(f"File: {well_file.source}")
+    typer.echo("Format: DLIS")
+    typer.echo(f"Logical files: {len(well_file.logical_files)}")
+    for logical_index, logical in enumerate(well_file.logical_files):
+        objects = logical.native.find(".*")
+        counts = Counter(str(item.type) for item in objects)
+        rendered_counts = ", ".join(
+            f"{name}={count}" for name, count in sorted(counts.items())
+        )
+        typer.echo(f"\nLogical file [{logical_index}]: {logical.name}")
+        typer.echo(f"Objects: {rendered_counts or 'None'}")
+        typer.echo(f"Frames: {len(logical.frames)}")
+        for frame_index, dataset in enumerate(logical.frames):
+            typer.echo(f"\n  Frame [{frame_index}]: {dataset.name}")
+            typer.echo("  Rows: Not loaded")
+            typer.echo(f"  Channels: {dataset.curve_count}")
+            if dataset.index is None:
+                typer.echo("  Index: Not available")
+            else:
+                typer.echo(f"  Index: {dataset.index.mnemonic}")
+                typer.echo(
+                    "  Index type: "
+                    f"{_display_value(dataset.metadata.get('index_type'))}"
+                )
+                typer.echo(
+                    f"  Direction: {_display_value(dataset.metadata.get('direction'))}"
+                )
+                typer.echo(
+                    f"  Spacing: {_display_value(dataset.metadata.get('spacing'))}"
+                )
+                typer.echo(f"  Index unit: {_display_value(dataset.index.unit)}")
+            typer.echo("  Channel definitions:")
+            for curve in dataset.curves:
+                typer.echo(
+                    f"  - {curve.mnemonic}; original="
+                    f"{_display_value(curve.original_mnemonic)}; "
+                    f"unit={_display_value(curve.unit)}; "
+                    f"sample_shape={curve.sample_shape}"
+                )
 
 
 def _index_range(dataset: Dataset) -> str:

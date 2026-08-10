@@ -184,11 +184,11 @@ def test_inspection_payload_contains_every_section_item_once(path: Path) -> None
         ]
 
 
-def test_open_log_rejects_unimplemented_format(tmp_path: Path) -> None:
+def test_open_log_directs_dlis_to_context_managed_api(tmp_path: Path) -> None:
     dlis_file = tmp_path / "example.dlis"
     dlis_file.write_bytes(b"")
 
-    with pytest.raises(ValueError, match="DLIS.*not implemented"):
+    with pytest.raises(ValueError, match="with open_file"):
         open_log(dlis_file)
 
 

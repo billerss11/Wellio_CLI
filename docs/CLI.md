@@ -16,8 +16,8 @@ file:
 | `.xml` | `witsml` |
 | Anything else | `unknown` |
 
-Extension matching is case-insensitive. The reading commands currently
-support LAS files only; DLIS and WITSML readers are future work.
+Extension matching is case-insensitive. Reading commands support LAS and DLIS
+RP66v1 files. WITSML reading is future work.
 
 ## Invocation
 
@@ -75,6 +75,11 @@ Parses `FILE` and prints a readable summary containing:
 - row and curve counts
 - every curve mnemonic, unit, and description
 
+For DLIS, the summary instead lists every logical file and frame with its
+zero-based index, object counts, index type/direction/spacing/unit, channel
+inventory, and per-sample shape. `info` never loads DLIS curve arrays, so DLIS
+row counts are shown as `Not loaded`.
+
 ```powershell
 wellio info example.las
 ```
@@ -85,7 +90,7 @@ The output is written to the terminal. Parsing failures are written as
 ### `inspect`
 
 ```text
-wellio inspect FILE [--format text|json]
+wellio inspect FILE [--format text|json] [--logical-file INTEGER]
 ```
 
 Options:
@@ -93,6 +98,7 @@ Options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--format`, `-f` | `text` | Select `text` or `json` output. |
+| `--logical-file INTEGER` | All | Inspect one zero-based DLIS logical file. |
 
 Text output includes normalized metadata followed by every parsed native
 section and item in source order.
@@ -106,6 +112,13 @@ JSON output contains these top-level fields:
 - `index`
 - `normalized_metadata`
 - `sections`
+
+For DLIS, JSON uses `source`, `format`, and `logical_files`. Each logical file
+contains its identity, object counts, frame/channel inventory, and every known
+or vendor-specific object returned by `dlisio`. Raw object attributes include
+their units and values. Dates, NumPy values, binary data, references, and
+unknown types are serialized safely. Curve samples are never included or
+loaded.
 
 ```powershell
 wellio inspect example.las
@@ -122,6 +135,8 @@ wellio curve FILE CURVE_NAME [OPTIONS]
 
 | Option | Default | Meaning |
 | --- | --- | --- |
+| `--logical-file INTEGER` | Automatic | Zero-based DLIS logical-file index. |
+| `--frame INTEGER` | Automatic | Zero-based DLIS frame index. |
 | `--start VALUE` | No lower bound | Inclusive primary-index start. |
 | `--stop VALUE` | No upper bound | Inclusive primary-index stop. |
 | `--rows START:STOP` | All rows | Zero-based, half-open row slice. |
@@ -137,6 +152,7 @@ value count. CSV and JSON output return the selected index and curve values.
 wellio curve example.las GR --start 1000 --stop 1200
 wellio curve example.las GR --rows 100:200 --format csv
 wellio curve example.las GR --format json --output gr.json
+wellio curve example.dlis GR --logical-file 0 --frame 1 --rows 0:100
 ```
 
 ### `extract`
@@ -148,6 +164,8 @@ wellio extract FILE [OPTIONS]
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--curve`, `-c NAME` | All curves | Include a curve; repeat for multiple curves. |
+| `--logical-file INTEGER` | Automatic | Zero-based DLIS logical-file index. |
+| `--frame INTEGER` | Automatic | Zero-based DLIS frame index. |
 | `--start VALUE` | No lower bound | Inclusive primary-index start. |
 | `--stop VALUE` | No upper bound | Inclusive primary-index stop. |
 | `--rows START:STOP` | All rows | Zero-based, half-open row slice. |
@@ -163,6 +181,7 @@ of row objects.
 wellio extract example.las --curve GR --curve RHOB
 wellio extract example.las --start 1000 --stop 1200 --format json
 wellio extract example.las --rows 100:200 --output result.csv
+wellio extract example.dlis --logical-file 0 --frame 1 --curve GR
 ```
 
 ## Range and Output Rules
@@ -174,6 +193,11 @@ wellio extract example.las --rows 100:200 --output result.csv
   `100:`.
 - Do not combine `--rows` with `--start` or `--stop`.
 - An empty selection is an error.
+- DLIS selectors are zero-based. Omitted selectors work only when exactly one
+  logical file or frame is available; errors list the valid indexes.
+- Scalar DLIS channels use the normal query and export paths. Multidimensional
+  channels are visible in `info` and `inspect`, but `curve` and `extract`
+  reject them and report the channel and sample shape.
 - `--output` writes to a file instead of standard output.
 - Existing files are protected unless `--force` is supplied.
 - The output directory must already exist.

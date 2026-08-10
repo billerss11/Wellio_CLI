@@ -1,11 +1,14 @@
 """Format-independent well-log models."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from math import prod
 from pathlib import Path
+from types import TracebackType
 from typing import TYPE_CHECKING
 
+from wellio.exceptions import WellioError
 from wellio.models.formats import WellLogFormat
 
 if TYPE_CHECKING:
@@ -29,6 +32,16 @@ class Curve:
     unit: str | None = None
     description: str | None = None
     original_mnemonic: str | None = None
+    sample_shape: tuple[int, ...] = ()
+    origin: int | None = None
+    copy_number: int | None = None
+    native: object | None = None
+
+    @property
+    def is_scalar(self) -> bool:
+        """Return whether each curve sample contains one value."""
+
+        return not self.sample_shape or prod(self.sample_shape) == 1
 
 
 @dataclass(slots=True)
@@ -57,6 +70,7 @@ class Dataset:
 
     source: Path
     format: WellLogFormat
+    name: str | None = None
     curves: list[Curve] = field(default_factory=list)
     index: Curve | None = None
     index_kind: IndexKind | None = None
@@ -122,6 +136,19 @@ class Dataset:
                 unique_curves.append(curve)
                 seen.add(key)
 
+        tabular_curves = list(unique_curves)
+        if self.index is not None and self.index not in tabular_curves:
+            tabular_curves.append(self.index)
+        multidimensional = [curve for curve in tabular_curves if not curve.is_scalar]
+        if multidimensional:
+            details = ", ".join(
+                f"{curve.mnemonic} shape={curve.sample_shape}"
+                for curve in multidimensional
+            )
+            raise ValueError(
+                f"Multidimensional curves cannot be exported as tabular data: {details}"
+            )
+
         expected_rows = self.row_count
         for curve in unique_curves:
             if len(curve.values) != expected_rows:
@@ -141,3 +168,87 @@ class Dataset:
         else:
             frame.index = pd.RangeIndex(expected_rows, name="ROW")
         return frame
+
+
+@dataclass(slots=True)
+class LogicalFile:
+    """One logical file containing ordered frame datasets."""
+
+    name: str
+    frames: list[Dataset] = field(default_factory=list)
+    native: object | None = None
+
+
+@dataclass(slots=True)
+class WellLogFile:
+    """A physical well-log file that may own an open native resource."""
+
+    source: Path
+    format: WellLogFormat
+    logical_files: list[LogicalFile] = field(default_factory=list)
+    native: object | None = None
+    _closer: Callable[[], None] | None = field(default=None, repr=False)
+    _closed: bool = field(default=False, init=False, repr=False)
+
+    @property
+    def closed(self) -> bool:
+        """Return whether this file's native resource has been closed."""
+
+        return self._closed
+
+    def close(self) -> None:
+        """Close the native file resource once."""
+
+        if self._closed:
+            return
+        if self._closer is not None:
+            self._closer()
+        self._closed = True
+
+    def __enter__(self) -> "WellLogFile":
+        if self._closed:
+            raise WellioError(f"Well-log file is closed: {self.source}")
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def get_dataset(
+        self,
+        logical_file: int | None = None,
+        frame: int | None = None,
+    ) -> Dataset:
+        """Select one frame dataset by zero-based indexes."""
+
+        if self._closed:
+            raise WellioError(f"Well-log file is closed: {self.source}")
+        logical_index = _resolve_selection(
+            logical_file,
+            len(self.logical_files),
+            "logical file",
+        )
+        logical = self.logical_files[logical_index]
+        frame_index = _resolve_selection(frame, len(logical.frames), "frame")
+        return logical.frames[frame_index]
+
+
+def _resolve_selection(value: int | None, count: int, label: str) -> int:
+    if count == 0:
+        raise ValueError(f"No {label}s are available")
+    choices = f"0 to {count - 1}"
+    if value is None:
+        if count == 1:
+            return 0
+        raise ValueError(
+            f"{count} {label}s are available; choose one by index ({choices})"
+        )
+    if value < 0 or value >= count:
+        raise ValueError(
+            f"{label.title()} index {value} is out of range; choose {choices}"
+        )
+    return value

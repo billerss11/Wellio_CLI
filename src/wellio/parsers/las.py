@@ -85,6 +85,8 @@ def _to_curve(curve: Any) -> Curve:
         unit=str(curve.unit) if curve.unit else None,
         description=str(curve.descr) if curve.descr else None,
         values=curve.data,
+        sample_shape=(1,),
+        native=curve,
     )
 
 
