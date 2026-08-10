@@ -43,6 +43,12 @@ Included:
 - data export
 - JSON/CSV/Parquet output
 
+Current LAS verification covers LAS 2.0 with both unwrapped (`WRAP=NO`) and
+wrapped (`WRAP=YES`) data. LAS 1.2, LAS 3.0, and LAS writing are deferred.
+
+Current DLIS export is limited to scalar channels. Multidimensional channel
+export and DLIS writing are deferred.
+
 Not included:
 
 - petrophysical interpretation

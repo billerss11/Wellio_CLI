@@ -6,13 +6,17 @@ feature directory under `specs/`.
 
 ## Next
 
-- [ ] DLIS reading
+- [ ] WITSML log reading
 
 ## Later
 
-- [x] LAS reading, complete inspection, curve queries, and CSV/JSON extraction
-- [ ] WITSML log reading
-- [ ] DLIS and WITSML metadata and curve/channel inspection
+- [x] LAS 2.0 reading (`WRAP=NO` and `WRAP=YES`), complete inspection, curve
+  queries, and CSV/JSON extraction
+- [x] DLIS RP66v1 reading, exhaustive inspection, and scalar extraction
+- [ ] LAS 1.2 and LAS 3.0 verification
+- [ ] LAS writing
+- [ ] Multidimensional DLIS CSV/JSON/Parquet export
+- [ ] DLIS writing and LIS reading
 - [ ] Parquet export
 
 ## Open Questions
