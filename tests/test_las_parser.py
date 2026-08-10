@@ -6,6 +6,7 @@ from wellio import IndexKind, WellLogFormat, open_log
 from wellio.exporters import inspection_payload
 
 SAMPLE_DIR = Path(__file__).parents[1] / "Files" / "Testing example files"
+WRAPPED_STRESS_SAMPLE = SAMPLE_DIR / "stress" / "Marlin_B4_WRAPPED.las"
 
 
 @pytest.mark.parametrize(
@@ -64,6 +65,21 @@ def test_all_provided_las_files(
     assert dataset.row_count == rows
     assert dataset.curve_count == curves
     assert dataset.curves[0].values is dataset.native.curves[0].data
+
+
+def test_reads_medium_wrapped_las_without_reordering_index() -> None:
+    dataset = open_log(WRAPPED_STRESS_SAMPLE)
+
+    assert dataset.metadata["las_version"] == 2.0
+    assert dataset.metadata["wrap"] == "YES"
+    assert dataset.row_count == 37_810
+    assert dataset.curve_count == 24
+    assert dataset.index_kind is IndexKind.DEPTH
+    assert dataset.index is dataset.curves[0]
+    assert dataset.index.mnemonic == "DEPTH"
+    assert dataset.index.values[0] == pytest.approx(170.0)
+    assert dataset.index.values[-1] == pytest.approx(3950.9)
+    assert dataset.index.values is dataset.native.curves[0].data
 
 
 def test_normalizes_metadata_from_well_and_parameter_sections() -> None:
