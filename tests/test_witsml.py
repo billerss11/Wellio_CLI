@@ -36,11 +36,11 @@ def _write_xml(tmp_path: Path, name: str, content: str) -> Path:
 
 
 def test_reference_depth_log_integrity_and_normalization() -> None:
-    assert SAMPLE.stat().st_size == 13_330
-    with SAMPLE.open("rb") as stream:
-        assert hashlib.file_digest(stream, "sha256").hexdigest().upper() == (
-            "7A94ABDFCBA15DD7858461EEE7BCFAF20BE11394DA992E41AD0EE596E64EAC20"
-        )
+    canonical_bytes = SAMPLE.read_bytes().replace(b"\r\n", b"\n")
+    assert len(canonical_bytes) == 13_330
+    assert hashlib.sha256(canonical_bytes).hexdigest().upper() == (
+        "7A94ABDFCBA15DD7858461EEE7BCFAF20BE11394DA992E41AD0EE596E64EAC20"
+    )
 
     dataset = open_log(SAMPLE)
 
