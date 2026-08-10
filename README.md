@@ -54,12 +54,19 @@ load frame samples or report row counts:
 wellio info example.dlis
 ```
 
+For WITSML 1.4.1.1, `info` lists every log object without merging them:
+
+```powershell
+wellio info example.xml
+```
+
 Display every parsed metadata section and item:
 
 ```powershell
 wellio inspect example.las
 wellio inspect example.las --format json
 wellio inspect example.dlis --logical-file 0 --format json
+wellio inspect example.xml --log 0 --format json
 ```
 
 Describe one curve over an inclusive depth or time interval:
@@ -75,6 +82,7 @@ statistics. Return the selected values as CSV or JSON with `--format`:
 ```powershell
 wellio curve example.las GR --rows 100:200 --format csv
 wellio curve example.dlis GR --logical-file 0 --frame 1 --rows 100:200
+wellio curve example.xml GR --log 0 --rows 100:200
 ```
 
 Extract several curves, or omit `--curve` to include all curves:
@@ -83,6 +91,7 @@ Extract several curves, or omit `--curve` to include all curves:
 wellio extract example.las --curve GR --curve RHOB --start 1000 --stop 1200
 wellio extract example.las --rows 100:200 --format json --output result.json
 wellio extract example.dlis --logical-file 0 --frame 1 --curve GR
+wellio extract example.xml --log 0 --curve GR
 ```
 
 The primary index is always the first output column. Existing output files are
@@ -94,8 +103,8 @@ Detect a file format from its extension without reading it:
 wellio detect example.las
 ```
 
-Supported extensions are `.las`, `.dlis`, `.witsml`, and `.xml`. LAS and DLIS
-RP66v1 reading are implemented. WITSML reading remains future work.
+Supported extensions are `.las`, `.dlis`, `.witsml`, and `.xml`. Wellio reads
+LAS, DLIS RP66v1, and offline WITSML 1.4.1.1 log documents.
 
 ## Python API
 
@@ -130,9 +139,15 @@ with open_file("example.dlis") as well_file:
     frame = dataset.to_dataframe(["GR"])
 ```
 
+WITSML XML documents can also contain several independent logs. `open_log()`
+accepts a document with one log; use `open_file()` and select its zero-based
+`logical_file` when several logs are present. The complete XML tree remains
+available through `WellLogFile.native`, and each dataset retains its native
+`log` element.
+
 Selectors are zero-based. An omitted selector is accepted only when there is
-one possible choice. `open_log()` remains the LAS-compatible single-dataset
-API and directs DLIS callers to `open_file()`. Native `dlisio` objects and lazy
+one possible choice. `open_log()` is the single-dataset API and directs DLIS
+and multi-log WITSML callers to `open_file()`. Native `dlisio` objects and lazy
 curve data are valid only inside the context. Scalar DLIS channels use the
 same slicing and CSV/JSON paths as LAS; multidimensional channels are listed
 but cannot yet be exported.
@@ -145,9 +160,11 @@ pytest
 
 ## Current status
 
-Wellio reads LAS 2.0 and DLIS RP66v1 files. LAS verification covers unwrapped
+Wellio reads LAS 2.0, DLIS RP66v1, and offline WITSML 1.4.1.1 log files. LAS verification covers unwrapped
 (`WRAP=NO`) and wrapped (`WRAP=YES`) data, including a real 14 MB wrapped
 stress fixture. DLIS support includes physical and logical-file hierarchy,
 frame datasets, exhaustive metadata inspection, lazy scalar channel access,
-slicing, and CSV/JSON extraction. LAS 1.2, LAS 3.0, WITSML, multidimensional
-DLIS export, Parquet, and plotting remain future milestones.
+slicing, and CSV/JSON extraction. WITSML support includes depth/time indexes,
+multiple logs, native XML metadata, null handling, sparse blocks, and array
+curve discovery. LAS 1.2, LAS 3.0, WITSML 2.x, multidimensional export,
+Parquet, and plotting remain future milestones.

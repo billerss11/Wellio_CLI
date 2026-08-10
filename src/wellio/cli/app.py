@@ -91,6 +91,8 @@ def info(
         with open_file(file) as well_file:
             if well_file.format is WellLogFormat.DLIS:
                 _display_dlis_info(well_file)
+            elif well_file.format is WellLogFormat.WITSML:
+                _display_witsml_info(well_file)
             else:
                 _display_dataset_info(well_file.get_dataset())
     except Exception as exc:
@@ -117,7 +119,8 @@ def inspect(
         int | None,
         typer.Option(
             "--logical-file",
-            help="Zero-based DLIS logical-file index to inspect.",
+            "--log",
+            help="Zero-based DLIS logical-file or WITSML log index to inspect.",
         ),
     ] = None,
 ) -> None:
@@ -127,7 +130,7 @@ def inspect(
         with open_file(file) as well_file:
             inspection_source: Dataset | WellLogFile = (
                 well_file
-                if well_file.format is WellLogFormat.DLIS
+                if well_file.format in {WellLogFormat.DLIS, WellLogFormat.WITSML}
                 else well_file.get_dataset(logical_file, None)
             )
             output = (
@@ -154,7 +157,11 @@ def curve(
     curve_name: Annotated[str, typer.Argument(help="Curve mnemonic to query.")],
     logical_file: Annotated[
         int | None,
-        typer.Option("--logical-file", help="Zero-based DLIS logical-file index."),
+        typer.Option(
+            "--logical-file",
+            "--log",
+            help="Zero-based DLIS logical-file or WITSML log index.",
+        ),
     ] = None,
     frame: Annotated[
         int | None,
@@ -226,7 +233,11 @@ def extract(
     ] = None,
     logical_file: Annotated[
         int | None,
-        typer.Option("--logical-file", help="Zero-based DLIS logical-file index."),
+        typer.Option(
+            "--logical-file",
+            "--log",
+            help="Zero-based DLIS logical-file or WITSML log index.",
+        ),
     ] = None,
     frame: Annotated[
         int | None,
@@ -367,6 +378,50 @@ def _display_dlis_info(well_file: WellLogFile) -> None:
                     f"unit={_display_value(curve.unit)}; "
                     f"sample_shape={curve.sample_shape}"
                 )
+
+
+def _display_witsml_info(well_file: WellLogFile) -> None:
+    """Write WITSML log summaries without merging separate logs."""
+
+    typer.echo(f"File: {well_file.source}")
+    typer.echo("Format: WITSML")
+    typer.echo("Version: 1.4.1.1")
+    typer.echo(f"Logs: {len(well_file.logical_files)}")
+    for log_index, logical in enumerate(well_file.logical_files):
+        dataset = logical.frames[0]
+        typer.echo(f"\nLog [{log_index}]: {dataset.name}")
+        typer.echo(f"UID: {_display_value(dataset.metadata.get('log_uid'))}")
+        typer.echo(f"Well: {_display_value(dataset.metadata.get('well_name'))}")
+        typer.echo(
+            f"Wellbore: {_display_value(dataset.metadata.get('wellbore_name'))}"
+        )
+        typer.echo(
+            "Service company: "
+            f"{_display_value(dataset.metadata.get('service_company'))}"
+        )
+        typer.echo(f"Rows: {dataset.row_count}")
+        typer.echo(f"Curves: {dataset.curve_count}")
+        if dataset.index is None:
+            typer.echo("Index: Not available")
+        else:
+            typer.echo(f"Index: {dataset.index.mnemonic}")
+            typer.echo(
+                f"Index type: {_display_value(dataset.metadata.get('index_type'))}"
+            )
+            typer.echo(
+                f"Direction: {_display_value(dataset.metadata.get('direction'))}"
+            )
+            typer.echo(f"Index unit: {_display_value(dataset.index.unit)}")
+            typer.echo(f"Index range: {_index_range(dataset)}")
+        typer.echo("Curve definitions:")
+        for curve in dataset.curves:
+            typer.echo(
+                f"- {curve.mnemonic}; original="
+                f"{_display_value(curve.original_mnemonic)}; "
+                f"unit={_display_value(curve.unit)}; "
+                f"type={_display_value(curve.data_type)}; "
+                f"sample_shape={curve.sample_shape}"
+            )
 
 
 def _index_range(dataset: Dataset) -> str:

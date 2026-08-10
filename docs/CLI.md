@@ -16,8 +16,9 @@ file:
 | `.xml` | `witsml` |
 | Anything else | `unknown` |
 
-Extension matching is case-insensitive. Reading commands support LAS and DLIS
-RP66v1 files. WITSML reading is future work.
+Extension matching is case-insensitive. Reading commands support LAS, DLIS
+RP66v1, and offline WITSML 1.4.1.1 `logs` XML files. An `.xml` extension is
+only a routing hint; reading still validates the WITSML namespace and version.
 
 ## Invocation
 
@@ -80,8 +81,13 @@ zero-based index, object counts, index type/direction/spacing/unit, channel
 inventory, and per-sample shape. `info` never loads DLIS curve arrays, so DLIS
 row counts are shown as `Not loaded`.
 
+For WITSML, the summary lists every zero-based log index, log/well/wellbore
+identity, row and curve counts, index metadata and range, and curve data types
+and sample shapes. Separate WITSML logs are never merged.
+
 ```powershell
 wellio info example.las
+wellio info example.xml
 ```
 
 The output is written to the terminal. Parsing failures are written as
@@ -90,7 +96,7 @@ The output is written to the terminal. Parsing failures are written as
 ### `inspect`
 
 ```text
-wellio inspect FILE [--format text|json] [--logical-file INTEGER]
+wellio inspect FILE [--format text|json] [--logical-file INTEGER|--log INTEGER]
 ```
 
 Options:
@@ -98,7 +104,7 @@ Options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--format`, `-f` | `text` | Select `text` or `json` output. |
-| `--logical-file INTEGER` | All | Inspect one zero-based DLIS logical file. |
+| `--logical-file`, `--log INTEGER` | All | Inspect one zero-based DLIS logical file or WITSML log. |
 
 Text output includes normalized metadata followed by every parsed native
 section and item in source order.
@@ -120,9 +126,16 @@ their units and values. Dates, NumPy values, binary data, references, and
 unknown types are serialized safely. Curve samples are never included or
 loaded.
 
+For WITSML, JSON uses `source`, `format`, `version`, `metadata`, and `logs`.
+Each log contains identity, row and curve counts, normalized metadata, index
+and curve definitions, per-block mnemonic/unit/row summaries, and an ordered
+recursive representation of every non-sample XML node. Raw `data` values are
+not included in inspection output but remain available in the native XML tree.
+
 ```powershell
 wellio inspect example.las
 wellio inspect example.las --format json
+wellio inspect example.xml --log 0 --format json
 ```
 
 ### `curve`
@@ -135,7 +148,7 @@ wellio curve FILE CURVE_NAME [OPTIONS]
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--logical-file INTEGER` | Automatic | Zero-based DLIS logical-file index. |
+| `--logical-file`, `--log INTEGER` | Automatic | Zero-based DLIS logical-file or WITSML log index. |
 | `--frame INTEGER` | Automatic | Zero-based DLIS frame index. |
 | `--start VALUE` | No lower bound | Inclusive primary-index start. |
 | `--stop VALUE` | No upper bound | Inclusive primary-index stop. |
@@ -153,6 +166,7 @@ wellio curve example.las GR --start 1000 --stop 1200
 wellio curve example.las GR --rows 100:200 --format csv
 wellio curve example.las GR --format json --output gr.json
 wellio curve example.dlis GR --logical-file 0 --frame 1 --rows 0:100
+wellio curve example.xml GR --log 0 --start 1000 --stop 1200
 ```
 
 ### `extract`
@@ -164,7 +178,7 @@ wellio extract FILE [OPTIONS]
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--curve`, `-c NAME` | All curves | Include a curve; repeat for multiple curves. |
-| `--logical-file INTEGER` | Automatic | Zero-based DLIS logical-file index. |
+| `--logical-file`, `--log INTEGER` | Automatic | Zero-based DLIS logical-file or WITSML log index. |
 | `--frame INTEGER` | Automatic | Zero-based DLIS frame index. |
 | `--start VALUE` | No lower bound | Inclusive primary-index start. |
 | `--stop VALUE` | No upper bound | Inclusive primary-index stop. |
@@ -182,6 +196,7 @@ wellio extract example.las --curve GR --curve RHOB
 wellio extract example.las --start 1000 --stop 1200 --format json
 wellio extract example.las --rows 100:200 --output result.csv
 wellio extract example.dlis --logical-file 0 --frame 1 --curve GR
+wellio extract example.xml --log 0 --curve GR
 ```
 
 ## Range and Output Rules
@@ -195,9 +210,13 @@ wellio extract example.dlis --logical-file 0 --frame 1 --curve GR
 - An empty selection is an error.
 - DLIS selectors are zero-based. Omitted selectors work only when exactly one
   logical file or frame is available; errors list the valid indexes.
+- WITSML log selectors are zero-based. Omit the selector when the document has
+  one log; use `--log INDEX` when it contains several logs.
 - Scalar DLIS channels use the normal query and export paths. Multidimensional
   channels are visible in `info` and `inspect`, but `curve` and `extract`
   reject them and report the channel and sample shape.
+- Scalar WITSML curves use the same query and export paths. WITSML array curves
+  are visible in `info` and `inspect` but are rejected by tabular export.
 - `--output` writes to a file instead of standard output.
 - Existing files are protected unless `--force` is supplied.
 - The output directory must already exist.

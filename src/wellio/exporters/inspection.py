@@ -10,6 +10,10 @@ from wellio.exporters.dlis_inspection import (
     dlis_inspection_payload,
     dlis_inspection_text,
 )
+from wellio.exporters.witsml_inspection import (
+    witsml_inspection_payload,
+    witsml_inspection_text,
+)
 from wellio.models import Dataset, WellLogFile, WellLogFormat
 
 
@@ -22,6 +26,8 @@ def inspection_payload(
     if isinstance(dataset, WellLogFile):
         if dataset.format is WellLogFormat.DLIS:
             return dlis_inspection_payload(dataset, logical_file)
+        if dataset.format is WellLogFormat.WITSML:
+            return witsml_inspection_payload(dataset, logical_file)
         dataset = dataset.get_dataset(logical_file, None)
 
     index = dataset.index
@@ -95,6 +101,8 @@ def inspection_text(
 
     if isinstance(dataset, WellLogFile) and dataset.format is WellLogFormat.DLIS:
         return dlis_inspection_text(dataset, logical_file)
+    if isinstance(dataset, WellLogFile) and dataset.format is WellLogFormat.WITSML:
+        return witsml_inspection_text(dataset, logical_file)
     if isinstance(dataset, WellLogFile):
         dataset = dataset.get_dataset(logical_file, None)
 

@@ -49,6 +49,10 @@ wrapped (`WRAP=YES`) data. LAS 1.2, LAS 3.0, and LAS writing are deferred.
 Current DLIS export is limited to scalar channels. Multidimensional channel
 export and DLIS writing are deferred.
 
+Current WITSML support covers offline 1.4.1.1 `logs` XML documents with depth
+or time indexes. Server communication, other WITSML data objects, and WITSML
+2.x are deferred.
+
 Not included:
 
 - petrophysical interpretation

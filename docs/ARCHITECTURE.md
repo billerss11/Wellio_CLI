@@ -12,8 +12,8 @@ The system is divided into independent layers.
                  |
     -----------------------------
     |             |             |
-   LAS           DLIS        WITSML
- lasio         dlisio        XML
+   LAS           DLIS        WITSML 1.4.1.1
+ lasio         dlisio        defused XML
                  |
                  |
           Common Data Model
@@ -51,9 +51,7 @@ wellio/
     parsers/
         las.py
         dlis.py
-        witsml/
-            v1411.py
-            v20.py
+        witsml.py
 ```
 
 The adapters convert source files into the common model.
@@ -73,6 +71,11 @@ The model should represent:
 LAS metadata sections are stored as ordered groups of items rather than maps.
 This preserves repeated mnemonics and raw text sections. The native parser
 object remains available for format-specific access.
+
+A WITSML XML document maps to one `WellLogFile`. Each native `log` element is
+kept separate as one logical entry containing one `Dataset`; the full XML tree
+is retained on the file model. WITSML 2.x requires a separate future adapter
+because its ChannelSet and bulk-data structures differ from 1.4.1.1.
 
 Tabular conversion is lazy. Reading a file does not create a Pandas DataFrame;
 interfaces request one only when selecting, analyzing, or exporting data.

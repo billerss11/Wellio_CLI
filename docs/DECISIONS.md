@@ -199,3 +199,34 @@ Consequences:
 DLIS callers use `with open_file(path)`. Native DLIS objects and unloaded curve
 values are valid only while that context is open. CLI commands own the context
 for their full operation.
+
+---
+
+## ADR-007 WITSML 1.4.1.1 Offline Logs First
+
+Date: 2026-08-10
+
+Status: Accepted
+
+Context:
+
+WITSML 1.4.1.1 log XML is common in existing archives, while WITSML 2.x uses a
+substantially different ChannelSet and bulk-data model. Wellio's first WITSML
+milestone is offline file reading rather than server communication.
+
+Decision:
+
+Implement secure offline reading for WITSML 1.4.1.1 `logs` documents. Keep
+each native `log` separate in the existing `WellLogFile` hierarchy and retain
+the complete XML tree. Do not bundle full XSD validation or server APIs.
+
+Reason:
+
+This delivers useful access to legacy log archives without combining two
+different WITSML data models or adding SOAP/ETP scope.
+
+Consequences:
+
+`open_log` supports one-log WITSML documents and `open_file` exposes multiple
+logs by zero-based index. WITSML 2.x, server communication, writing, and
+non-log objects require future specifications.

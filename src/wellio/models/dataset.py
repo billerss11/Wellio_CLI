@@ -36,6 +36,7 @@ class Curve:
     origin: int | None = None
     copy_number: int | None = None
     native: object | None = None
+    data_type: str | None = None
 
     @property
     def is_scalar(self) -> bool:
