@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
@@ -145,6 +146,44 @@ def test_extract_json_selects_curves_and_uses_null(small_las: Path) -> None:
     assert list(rows[0]) == ["DEPT", "GR", "RHOB"]
     assert rows[1]["GR"] is None
     assert rows[2]["RHOB"] == 2.6
+
+
+def test_extract_parquet_writes_selected_rows(
+    small_las: Path, tmp_path: Path
+) -> None:
+    output = tmp_path / "result.parquet"
+    result = runner.invoke(
+        app,
+        [
+            "extract",
+            str(small_las),
+            "--curve",
+            "GR",
+            "--rows",
+            "0:2",
+            "--format",
+            "parquet",
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 0
+    frame = pd.read_parquet(output)
+    assert frame.columns.tolist() == ["DEPT", "GR"]
+    assert frame["DEPT"].tolist() == [1000.0, 1001.0]
+    assert frame["GR"].iloc[0] == 50.0
+    assert pd.isna(frame["GR"].iloc[1])
+
+
+def test_extract_parquet_requires_output_path(small_las: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["extract", str(small_las), "--format", "parquet"],
+    )
+
+    assert result.exit_code == 1
+    assert "Parquet output requires --output PATH" in result.output
 
 
 def test_extract_defaults_to_all_curves(small_las: Path) -> None:

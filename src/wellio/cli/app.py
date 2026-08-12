@@ -18,6 +18,7 @@ from wellio.core import (
 from wellio.exporters import (
     dataframe_csv,
     dataframe_json,
+    dataframe_parquet,
     inspection_json,
     inspection_text,
 )
@@ -49,6 +50,7 @@ class DataOutput(StrEnum):
 
     CSV = "csv"
     JSON = "json"
+    PARQUET = "parquet"
 
 
 @app.callback()
@@ -268,9 +270,11 @@ def extract(
         typer.Option("--force", help="Overwrite an existing output file."),
     ] = False,
 ) -> None:
-    """Extract selected curve data as CSV or JSON."""
+    """Extract selected curve data as CSV, JSON, or Parquet."""
 
     try:
+        if output_format is DataOutput.PARQUET and output is None:
+            raise ValueError("Parquet output requires --output PATH")
         with open_file(file) as well_file:
             dataset = well_file.get_dataset(logical_file, frame)
             row_slice = parse_row_slice(rows) if rows is not None else None
@@ -281,11 +285,12 @@ def extract(
                 stop=stop,
                 rows=row_slice,
             )
-            rendered = (
-                dataframe_json(selected_frame)
-                if output_format is DataOutput.JSON
-                else dataframe_csv(selected_frame)
-            )
+            if output_format is DataOutput.JSON:
+                rendered = dataframe_json(selected_frame)
+            elif output_format is DataOutput.PARQUET:
+                rendered = dataframe_parquet(selected_frame)
+            else:
+                rendered = dataframe_csv(selected_frame)
             _emit_or_write(rendered, output=output, force=force)
     except Exception as exc:
         _exit_with_error(exc)
@@ -498,17 +503,22 @@ def _summary_value(value: object) -> str:
     return str(value)
 
 
-def _emit_or_write(rendered: str, *, output: Path | None, force: bool) -> None:
+def _emit_or_write(rendered: str | bytes, *, output: Path | None, force: bool) -> None:
     """Write rendered output to stdout or an explicitly selected file."""
 
     if output is None:
+        if isinstance(rendered, bytes):
+            raise ValueError("Binary output requires --output PATH")
         typer.echo(rendered, nl=False)
         return
     if output.exists() and not force:
         raise FileExistsError(f"Output file already exists: {output}; use --force")
     if not output.parent.exists():
         raise FileNotFoundError(f"Output directory does not exist: {output.parent}")
-    output.write_text(rendered, encoding="utf-8", newline="")
+    if isinstance(rendered, bytes):
+        output.write_bytes(rendered)
+    else:
+        output.write_text(rendered, encoding="utf-8", newline="")
 
 
 def _exit_with_error(exc: Exception) -> None:

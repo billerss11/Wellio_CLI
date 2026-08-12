@@ -90,12 +90,14 @@ Extract several curves, or omit `--curve` to include all curves:
 ```powershell
 wellio extract example.las --curve GR --curve RHOB --start 1000 --stop 1200
 wellio extract example.las --rows 100:200 --format json --output result.json
+wellio extract example.las --format parquet --output result.parquet
 wellio extract example.dlis --logical-file 0 --frame 1 --curve GR
 wellio extract example.xml --log 0 --curve GR
 ```
 
-The primary index is always the first output column. Existing output files are
-protected unless `--force` is supplied.
+The primary index is always the first output column. Parquet is binary and
+requires `--output`. Existing output files are protected unless `--force` is
+supplied.
 
 Detect a file format from its extension without reading it:
 
@@ -149,8 +151,8 @@ Selectors are zero-based. An omitted selector is accepted only when there is
 one possible choice. `open_log()` is the single-dataset API and directs DLIS
 and multi-log WITSML callers to `open_file()`. Native `dlisio` objects and lazy
 curve data are valid only inside the context. Scalar DLIS channels use the
-same slicing and CSV/JSON paths as LAS; multidimensional channels are listed
-but cannot yet be exported.
+same slicing and CSV/JSON/Parquet paths as LAS; multidimensional channels are
+listed but cannot yet be exported.
 
 ## Tests
 
@@ -164,7 +166,7 @@ Wellio reads LAS 2.0, DLIS RP66v1, and offline WITSML 1.4.1.1 log files. LAS ver
 (`WRAP=NO`) and wrapped (`WRAP=YES`) data, including a real 14 MB wrapped
 stress fixture. DLIS support includes physical and logical-file hierarchy,
 frame datasets, exhaustive metadata inspection, lazy scalar channel access,
-slicing, and CSV/JSON extraction. WITSML support includes depth/time indexes,
-multiple logs, native XML metadata, null handling, sparse blocks, and array
-curve discovery. LAS 1.2, LAS 3.0, WITSML 2.x, multidimensional export,
-Parquet, and plotting remain future milestones.
+slicing, and CSV/JSON/Parquet extraction. WITSML support includes depth/time
+indexes, multiple logs, native XML metadata, null handling, sparse blocks, and
+array curve discovery. LAS 1.2, LAS 3.0, WITSML 2.x, multidimensional export,
+and plotting remain future milestones.

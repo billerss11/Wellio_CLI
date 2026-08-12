@@ -14,6 +14,7 @@ No next milestone selected.
   queries, and CSV/JSON extraction
 - [x] DLIS RP66v1 reading, exhaustive inspection, and scalar extraction
 - [x] Offline WITSML 1.4.1.1 log reading, inspection, and scalar extraction
+- [x] Scalar LAS, DLIS, and WITSML Parquet export
 - [ ] LAS 1.2 and LAS 3.0 verification
 - [ ] LAS writing
 - [ ] Multidimensional DLIS CSV/JSON/Parquet export

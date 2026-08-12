@@ -183,18 +183,19 @@ wellio extract FILE [OPTIONS]
 | `--start VALUE` | No lower bound | Inclusive primary-index start. |
 | `--stop VALUE` | No upper bound | Inclusive primary-index stop. |
 | `--rows START:STOP` | All rows | Zero-based, half-open row slice. |
-| `--format`, `-f` | `csv` | Select `csv` or `json`. |
-| `--output`, `-o PATH` | Terminal | Write output to a UTF-8 file. |
+| `--format`, `-f` | `csv` | Select `csv`, `json`, or `parquet`. |
+| `--output`, `-o PATH` | Terminal | Write output to a file; required for Parquet. |
 | `--force` | Off | Allow replacement of an existing output file. |
 
 The primary index is always the first output column or JSON property. Missing
 CSV values are empty; missing JSON values are `null`. JSON output is an array
-of row objects.
+of row objects. Parquet output requires `--output` because it is binary.
 
 ```powershell
 wellio extract example.las --curve GR --curve RHOB
 wellio extract example.las --start 1000 --stop 1200 --format json
 wellio extract example.las --rows 100:200 --output result.csv
+wellio extract example.las --format parquet --output result.parquet
 wellio extract example.dlis --logical-file 0 --frame 1 --curve GR
 wellio extract example.xml --log 0 --curve GR
 ```
@@ -218,6 +219,7 @@ wellio extract example.xml --log 0 --curve GR
 - Scalar WITSML curves use the same query and export paths. WITSML array curves
   are visible in `info` and `inspect` but are rejected by tabular export.
 - `--output` writes to a file instead of standard output.
+- Parquet is binary and requires `--output PATH`.
 - Existing files are protected unless `--force` is supplied.
 - The output directory must already exist.
 

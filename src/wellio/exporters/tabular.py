@@ -1,4 +1,4 @@
-"""CSV and JSON serialization for selected well-log data."""
+"""Tabular serialization for selected well-log data."""
 
 from typing import TYPE_CHECKING
 
@@ -23,3 +23,9 @@ def dataframe_json(frame: "pd.DataFrame") -> str:
         )
         + "\n"
     )
+
+
+def dataframe_parquet(frame: "pd.DataFrame") -> bytes:
+    """Serialize an indexed DataFrame as Parquet with the index first."""
+
+    return frame.reset_index().to_parquet(index=False)

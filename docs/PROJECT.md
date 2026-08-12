@@ -53,6 +53,9 @@ Current WITSML support covers offline 1.4.1.1 `logs` XML documents with depth
 or time indexes. Server communication, other WITSML data objects, and WITSML
 2.x are deferred.
 
+Scalar data from every supported format can be exported as CSV, JSON, or
+Parquet. Parquet is a binary format and requires an output file.
+
 Not included:
 
 - petrophysical interpretation
