@@ -13,10 +13,11 @@ from wellio import (
     WellLogFormat,
     open_file,
     open_log,
+    select_data,
     select_dataframe,
 )
 from wellio.cli import app
-from wellio.exporters import inspection_json
+from wellio.exporters import inspection_json, structured_json
 
 SAMPLE = (
     Path(__file__).parents[1]
@@ -135,6 +136,87 @@ def test_sparse_blocks_nulls_delimiter_arrays_and_inspection(tmp_path: Path) -> 
     assert payload["logs"][0]["data_blocks"][1]["row_count"] == 1
     assert "vendorFlag" in rendered
     assert "1001;-1;hello world;1 -999.25 3" not in rendered
+
+
+def test_multiaxis_order_coordinates_nulls_and_structured_export(
+    tmp_path: Path,
+) -> None:
+    path = _write_xml(
+        tmp_path,
+        "arrays.xml",
+        f"""
+        <logs xmlns="{NAMESPACE}" version="1.4.1.1">
+          <log uid="L1">
+            <name>Array log</name><indexType>measured depth</indexType>
+            <indexCurve>DEPTH</indexCurve><nullValue>-999</nullValue>
+            <logCurveInfo uid="depth">
+              <mnemonic>DEPTH</mnemonic><unit>m</unit>
+              <typeLogData>double</typeLogData>
+            </logCurveInfo>
+            <logCurveInfo uid="matrix">
+              <mnemonic>MATRIX</mnemonic><typeLogData>int</typeLogData>
+              <axisDefinition uid="fast">
+                <order>2</order><count>3</count><name>frequency</name>
+                <uom>Hz</uom><doubleValues>10 20</doubleValues>
+              </axisDefinition>
+              <axisDefinition uid="slow">
+                <order>1</order><count>2</count><name>sector</name>
+                <propertyType>angle</propertyType>
+                <doubleValues>0 180</doubleValues>
+              </axisDefinition>
+            </logCurveInfo>
+            <logCurveInfo uid="labels">
+              <mnemonic>LABELS</mnemonic><typeLogData>string</typeLogData>
+              <axisDefinition uid="label-axis">
+                <order>1</order><count>2</count><name>side</name>
+                <stringValues>left right</stringValues>
+              </axisDefinition>
+            </logCurveInfo>
+            <logData><mnemonicList>DEPTH,MATRIX,LABELS</mnemonicList>
+              <unitList>m,,</unitList>
+              <data>1000,1 2 3 4 -999 6,open closed</data>
+              <data>1001,-999,-999</data>
+            </logData>
+          </log>
+        </logs>
+        """,
+    )
+
+    dataset = open_log(path)
+    matrix = dataset.get_curve("MATRIX")
+    labels = dataset.get_curve("LABELS")
+    assert matrix.sample_shape == (2, 3)
+    assert matrix.values == [((1, 2, 3), (4, None, 6)), None]
+    assert [axis.identifier for axis in matrix.sample_axes] == ["slow", "fast"]
+    assert matrix.sample_axes[0].property_type == "angle"
+    assert matrix.sample_axes[1].coordinates == (10.0, 20.0, 30.0)
+    assert matrix.sample_axes[1].metadata["coordinate_source"] == "derived"
+    assert labels.sample_axes[0].coordinates == ("left", "right")
+
+    payload = json.loads(
+        structured_json(
+            select_data(dataset, ["MATRIX", "LABELS"], start="1001", stop="1001")
+        )
+    )
+    assert payload["row_positions"] == [1]
+    assert payload["curves"][0]["values"] == [None]
+    assert payload["dimensions"][2]["coordinates"] == [10.0, 20.0, 30.0]
+
+    cli_result = RUNNER.invoke(
+        app,
+        [
+            "extract",
+            str(path),
+            "--curve",
+            "MATRIX",
+            "--rows",
+            "0:1",
+            "--format",
+            "structured-json",
+        ],
+    )
+    assert cli_result.exit_code == 0
+    assert json.loads(cli_result.output)["curves"][0]["shape"] == [1, 2, 3]
 
 
 def test_time_log_multiple_log_selection_and_cli_alias(tmp_path: Path) -> None:

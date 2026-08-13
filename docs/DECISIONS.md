@@ -230,3 +230,43 @@ Consequences:
 `open_log` supports one-log WITSML documents and `open_file` exposes multiple
 logs by zero-based index. WITSML 2.x, server communication, writing, and
 non-log objects require future specifications.
+
+---
+
+## ADR-008 N-Dimensional Data Is A Transport Contract
+
+Date: 2026-08-13
+
+Status: Accepted
+
+Context:
+
+DLIS and WITSML curves can contain arbitrary-rank samples. Wellio must hand
+those values to humans, programs, and AI agents without assuming a particular
+plotting library or domain interpretation.
+
+Decision:
+
+Use one format-neutral selection model with source row positions, primary
+index values, ordered curves, authoritative sample shape, and native axis
+declarations. Public machine transports are versioned structured JSON,
+reconstructable long CSV, and nested Parquet. Arrays are explicitly selected;
+omitted curve selection remains scalar-only.
+
+Reason:
+
+Shape, order, coordinates, units, source identity, and missingness are the
+facts a downstream consumer needs. Plot-specific or mnemonic-specific schemas
+would lose generality and risk silently changing meaning.
+
+Consequences:
+
+Primary-index slicing is shared by scalar and array paths. Sample-axis slicing,
+vendor interpretation, unit conversion, sentinel guessing, and plotting stay
+outside the core contract. Arrow fixed-size lists are used when list values are
+present. Apache Arrow cannot currently round-trip null fixed-size-list
+components through Parquet, so affected fields use nullable nested lists and
+store fixed shape in versioned field metadata until upstream support exists.
+Exhaustive stdout is limited to 100,000 selected index/curve values before
+serialization and 256 KiB after UTF-8 rendering. File output is not limited,
+and `--force-stdout` makes intentional large pipelines explicit.

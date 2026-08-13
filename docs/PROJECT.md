@@ -41,20 +41,27 @@ Included:
 - metadata inspection
 - curve/channel listing
 - data export
-- JSON/CSV/Parquet output
+- legacy scalar JSON/CSV and generic structured JSON/long CSV/Parquet output
 
 Current LAS verification covers LAS 2.0 with both unwrapped (`WRAP=NO`) and
 wrapped (`WRAP=YES`) data. LAS 1.2, LAS 3.0, and LAS writing are deferred.
 
-Current DLIS export is limited to scalar channels. Multidimensional channel
-export and DLIS writing are deferred.
+Current DLIS support preserves native channel dimensions, element limits, and
+ordered axes. Scalar and explicitly selected N-dimensional channels can be
+sliced on the primary index and exported. DLIS writing is deferred.
 
 Current WITSML support covers offline 1.4.1.1 `logs` XML documents with depth
-or time indexes. Server communication, other WITSML data objects, and WITSML
-2.x are deferred.
+or time indexes and arbitrary-rank `axisDefinition` arrays. Server
+communication, other WITSML data objects, and WITSML 2.x are deferred.
 
 Scalar data from every supported format can be exported as CSV, JSON, or
-Parquet. Parquet is a binary format and requires an output file.
+Parquet. DLIS and WITSML arrays use a shared structured JSON, long CSV, and
+nested Parquet transport model. The CLI is a data handoff boundary for humans,
+programs, and AI agents; output retains identity, shape, units, dimensions,
+coordinates, ordering, and slice provenance. Parquet is binary and requires
+an output file. Exhaustive text output has value-count and byte-size stdout
+limits; large exports normally use an output file, with an explicit override
+available for intentional pipelines.
 
 Not included:
 

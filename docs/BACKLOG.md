@@ -17,10 +17,10 @@ No next milestone selected.
 - [x] Scalar LAS, DLIS, and WITSML Parquet export
 - [ ] LAS 1.2 and LAS 3.0 verification
 - [ ] LAS writing
-- [ ] Multidimensional DLIS CSV/JSON/Parquet export
+- [x] Generic N-dimensional DLIS/WITSML display and structured
+  JSON/long CSV/Parquet export
 - [ ] DLIS writing and LIS reading
 - [ ] WITSML 2.1 and non-log WITSML data objects
-- [ ] Parquet export
 
 ## Open Questions
 
@@ -28,4 +28,13 @@ None recorded.
 
 ## Technical Debt
 
-None recorded.
+- Stream structured JSON and long CSV directly to output files so very large
+  exports do not require constructing the complete serialized payload in
+  memory. The stdout guard prevents accidental terminal output but does not
+  change file-export memory use.
+- Investigate whether future `dlisio` APIs can decode selected frame rows.
+  Current DLIS primary-index and row slicing avoids serializing unselected rows
+  but still decodes and caches the complete native frame once.
+- Revisit nullable fixed-size-list Parquet encoding when Apache Arrow/Parquet
+  can round-trip null list components. Wellio currently uses nullable nested
+  lists for affected curves and records fixed shape in field metadata.

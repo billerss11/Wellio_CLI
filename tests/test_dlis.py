@@ -1,7 +1,10 @@
 import hashlib
 import json
+from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
+import pyarrow.parquet as pq
 import pytest
 from dlisio import dlis
 from typer.testing import CliRunner
@@ -17,7 +20,9 @@ from wellio import (
 )
 from wellio.cli import app
 from wellio.exporters import inspection_json
+from wellio.parsers.dlis import _sample_axes
 
+cli_module = import_module("wellio.cli.app")
 SAMPLE_DIR = Path(__file__).parents[1] / "Files" / "Testing example files"
 MULTI_LOGICAL_SAMPLE = (
     SAMPLE_DIR / "Petrobras_America_OCS_G_16997_CH004_MRILQC_25479_25888.dlis"
@@ -70,9 +75,35 @@ def test_maps_physical_file_logical_files_frames_and_channels() -> None:
 
         vector = dataset.get_curve("T2W")
         assert vector.sample_shape == (54,)
+        assert vector.element_limit == (54,)
+        assert vector.sample_axes[0].identifier == "TIME"
         assert vector.origin == 2
         assert vector.copy_number == 0
         assert vector.native is not None
+
+
+def test_partial_axis_metadata_aligns_to_trailing_sample_dimension() -> None:
+    axis = SimpleNamespace(
+        name="WAVEFORM",
+        axis_id="TIME",
+        coordinates=[0.0],
+        spacing=24.0,
+        origin=1,
+        copynumber=0,
+        attic={
+            "COORDINATES": SimpleNamespace(units="us"),
+            "SPACING": SimpleNamespace(units="us"),
+        },
+    )
+    channel = SimpleNamespace(dimension=[6, 512], axis=[axis])
+
+    sample_axes = _sample_axes(channel)
+
+    assert len(sample_axes) == 2
+    assert sample_axes[0].native is None
+    assert sample_axes[0].metadata["coordinate_source"] == "position"
+    assert sample_axes[1].identifier == "TIME"
+    assert sample_axes[1].unit == "us"
 
 
 def test_numeric_selection_reports_ambiguity_and_valid_indexes() -> None:
@@ -143,6 +174,13 @@ def test_exhaustive_inspection_is_valid_deterministic_and_includes_unknowns() ->
     assert logical["object_counts"]["280-FRAMESTEP-INFO"] == 1
     assert any(item["type"] == "280-FRAMESTEP-INFO" for item in logical["objects"])
     assert logical["frames"][0]["row_count"] is None
+    t2w = next(
+        channel
+        for channel in logical["frames"][0]["channels"]
+        if channel["mnemonic"] == "T2W"
+    )
+    assert t2w["element_limit"] == [54]
+    assert t2w["sample_axes"][0]["identifier"] == "TIME"
     assert "base64" in rendered
 
 
@@ -169,6 +207,7 @@ def test_info_and_inspect_do_not_load_frame_curves(
     assert info.exit_code == 0
     assert "Rows: Not loaded" in info.output
     assert "sample_shape=(54,)" in info.output
+    assert "axis[0]: name=T2W; id=TIME; size=54" in info.output
     assert inspected.exit_code == 0
     assert json.loads(inspected.output)["logical_files"][0]["index"] == 0
 
@@ -208,6 +247,83 @@ def test_cli_scalar_curve_and_vector_error() -> None:
     assert "T2W shape=(54,)" in vector.output
 
 
+def test_cli_array_preview_structured_json_and_mixed_parquet(tmp_path: Path) -> None:
+    selector = [
+        str(MULTI_LOGICAL_SAMPLE),
+        "--logical-file",
+        "0",
+        "--frame",
+        "0",
+        "--rows",
+        "0:2",
+    ]
+    preview = RUNNER.invoke(app, ["curve", selector[0], "T2W", *selector[1:]])
+    structured = RUNNER.invoke(
+        app,
+        [
+            "curve",
+            selector[0],
+            "T2W",
+            *selector[1:],
+            "--format",
+            "structured-json",
+        ],
+    )
+    output = tmp_path / "mixed.parquet"
+    parquet = RUNNER.invoke(
+        app,
+        [
+            "extract",
+            selector[0],
+            *selector[1:],
+            "--curve",
+            "TENS",
+            "--curve",
+            "T2W",
+            "--format",
+            "parquet",
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert preview.exit_code == 0
+    assert "Selected data shape: (2, 54)" in preview.output
+    assert structured.exit_code == 0
+    assert json.loads(structured.output)["curves"][0]["shape"] == [2, 54]
+    assert parquet.exit_code == 0
+    table = pq.read_table(output)
+    assert table.column_names == ["DEPT", "TENS", "T2W"]
+    assert table.schema.field("T2W").type.list_size == 54
+
+
+def test_cli_array_stdout_guard_counts_every_sample_element(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli_module, "MAX_STDOUT_DATA_VALUES", 100)
+    command = [
+        "curve",
+        str(MULTI_LOGICAL_SAMPLE),
+        "T2W",
+        "--logical-file",
+        "0",
+        "--frame",
+        "0",
+        "--rows",
+        "0:2",
+        "--format",
+        "structured-json",
+    ]
+
+    blocked = RUNNER.invoke(app, command)
+    forced = RUNNER.invoke(app, [*command, "--force-stdout"])
+
+    assert blocked.exit_code == 1
+    assert "Refusing to write 110 data values" in blocked.output
+    assert forced.exit_code == 0
+    assert json.loads(forced.output)["curves"][0]["shape"] == [2, 54]
+
+
 def test_invalid_empty_and_closed_dlis_resources(tmp_path: Path) -> None:
     invalid = tmp_path / "invalid.dlis"
     invalid.write_bytes(b"not a DLIS file")
@@ -245,5 +361,6 @@ def test_dlis_cli_help_lists_selection_options() -> None:
     assert curve_help.exit_code == 0
     assert "--logical-file" in curve_help.output
     assert "--frame" in curve_help.output
+    assert "ured-json|long-csv" in curve_help.output
     assert inspect_help.exit_code == 0
     assert "--logical-file" in inspect_help.output

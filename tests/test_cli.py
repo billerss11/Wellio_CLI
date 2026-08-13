@@ -1,4 +1,5 @@
 import json
+from importlib import import_module
 from pathlib import Path
 
 import pandas as pd
@@ -7,6 +8,7 @@ from typer.testing import CliRunner
 
 from wellio.cli import app
 
+cli_module = import_module("wellio.cli.app")
 runner = CliRunner()
 
 
@@ -47,6 +49,11 @@ def test_help() -> None:
 
     assert result.exit_code == 0
     assert "Inspect and convert oilfield well-log files" in result.output
+
+    for command in ("curve", "extract"):
+        command_help = runner.invoke(app, [command, "--help"])
+        assert command_help.exit_code == 0
+        assert "--force-stdout" in command_help.output
 
 
 def test_detect_command(tmp_path) -> None:
@@ -223,3 +230,54 @@ def test_extract_refuses_overwrite_without_force(
     assert "already exists" in second.output
     assert forced.exit_code == 0
     assert "1001.0" in output.read_text(encoding="utf-8")
+
+
+def test_extract_refuses_oversized_stdout_before_serialization(
+    small_las: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_module, "MAX_STDOUT_DATA_VALUES", 2)
+
+    def fail_if_serialized(frame: pd.DataFrame) -> str:
+        raise AssertionError(f"serialized {len(frame)} rows")
+
+    monkeypatch.setattr(cli_module, "dataframe_csv", fail_if_serialized)
+    result = runner.invoke(app, ["extract", str(small_las), "--rows", "0:2"])
+
+    assert result.exit_code == 1
+    assert "Refusing to write 6 data values" in result.output
+    assert "--output PATH" in result.output
+    assert "--force-stdout" in result.output
+
+
+def test_stdout_byte_guard_and_explicit_override(
+    small_las: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_module, "MAX_STDOUT_BYTES", 1)
+    command = ["extract", str(small_las), "--rows", "0:1"]
+
+    blocked = runner.invoke(app, command)
+    forced = runner.invoke(app, [*command, "--force-stdout"])
+
+    assert blocked.exit_code == 1
+    assert "bytes to standard output" in blocked.output
+    assert forced.exit_code == 0
+    assert forced.output.splitlines() == ["DEPT,GR,RHOB", "1000.0,50.0,2.4"]
+
+
+def test_output_file_bypasses_stdout_safety_limits(
+    small_las: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_module, "MAX_STDOUT_DATA_VALUES", 0)
+    monkeypatch.setattr(cli_module, "MAX_STDOUT_BYTES", 0)
+    output = tmp_path / "result.csv"
+
+    result = runner.invoke(
+        app,
+        ["extract", str(small_las), "--rows", "0:1", "--output", str(output)],
+    )
+
+    assert result.exit_code == 0
+    assert output.read_text(encoding="utf-8").splitlines() == [
+        "DEPT,GR,RHOB",
+        "1000.0,50.0,2.4",
+    ]
