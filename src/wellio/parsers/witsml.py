@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import warnings
 from collections import Counter, defaultdict
 from math import prod
 from pathlib import Path
-from xml.etree.ElementTree import Element, ParseError
+from xml.etree.ElementTree import Element, ElementTree, ParseError
+from zipfile import BadZipFile, ZipFile, is_zipfile
 
 from defusedxml import ElementTree as DefusedElementTree
 from defusedxml.common import DefusedXmlException
@@ -242,7 +244,7 @@ def _unique_curve_names(original_names: list[str]) -> list[str]:
 def _curve_definitions(
     native_log: Element,
     log_context: str,
-) -> tuple[list[Curve], list[object]]:
+) -> tuple[list[Curve], list[object], list[str]]:
     elements = _children(native_log, "logCurveInfo")
     originals = [
         _required_text(element, "mnemonic", f"{log_context} curve {index}")
@@ -251,12 +253,18 @@ def _curve_definitions(
     unique_names = _unique_curve_names(originals)
     curves: list[Curve] = []
     null_tokens: list[object] = []
+    missing_types: list[str] = []
 
     for index, (element, original, mnemonic) in enumerate(
         zip(elements, originals, unique_names, strict=True)
     ):
         context = f"{log_context} curve {original!r} at position {index}"
-        data_type = _required_text(element, "typeLogData", context).casefold()
+        declared_type = _text(element, "typeLogData")
+        data_type = declared_type.casefold() if declared_type else "unknown"
+        if data_type == "datetime":
+            data_type = "date time"
+        if declared_type is None:
+            missing_types.append(mnemonic)
         if data_type not in _INTEGER_TYPES | _FLOAT_TYPES | _TEXT_TYPES:
             raise WellioError(f"{context} has unsupported typeLogData {data_type!r}")
         sample_shape, sample_axes = _sample_axes(element, context)
@@ -277,7 +285,7 @@ def _curve_definitions(
 
     if not curves:
         raise WellioError(f"{log_context} contains no logCurveInfo definitions")
-    return curves, null_tokens
+    return curves, null_tokens, missing_types
 
 
 def _curve_positions(curves: list[Curve]) -> dict[str, list[int]]:
@@ -441,7 +449,7 @@ def _dataset(source: Path, native_log: Element, log_index: int) -> Dataset:
     if len(delimiter) > 2:
         raise WellioError(f"{context} dataDelimiter must contain at most 2 characters")
 
-    curves, curve_nulls = _curve_definitions(native_log, context)
+    curves, curve_nulls, missing_types = _curve_definitions(native_log, context)
     index_matches = [
         curve
         for curve in curves
@@ -462,6 +470,13 @@ def _dataset(source: Path, native_log: Element, log_index: int) -> Dataset:
         delimiter,
         context,
     )
+    if missing_types:
+        warnings.warn(
+            f"{context}: missing typeLogData for {', '.join(missing_types)}; "
+            "using unknown and preserving non-null values as text",
+            UserWarning,
+            stacklevel=2,
+        )
 
     return Dataset(
         source=source,
@@ -495,9 +510,29 @@ def _dataset(source: Path, native_log: Element, log_index: int) -> Dataset:
             "step_increment_unit": _element_unit(native_log, "stepIncrement"),
             "null_value": log_null,
             "data_delimiter": delimiter,
+            "missing_type_log_data": missing_types,
         },
         native=native_log,
     )
+
+
+def _read_xml(source: Path) -> ElementTree:
+    if not is_zipfile(source):
+        return DefusedElementTree.parse(source)
+    with ZipFile(source) as archive:
+        members = [
+            member for member in archive.infolist()
+            if not member.is_dir()
+            and Path(member.filename).suffix.lower() in {".xml", ".witsml"}
+        ]
+        if len(members) != 1:
+            names = ", ".join(member.filename for member in members) or "none"
+            raise WellioError(
+                f"WITSML ZIP {source} must contain exactly one XML/WITSML file; "
+                f"found {len(members)}: {names}"
+            )
+        with archive.open(members[0]) as stream:
+            return DefusedElementTree.parse(stream)
 
 
 def read_witsml(path: str | Path) -> WellLogFile:
@@ -505,8 +540,11 @@ def read_witsml(path: str | Path) -> WellLogFile:
 
     source = Path(path)
     try:
-        parsed = DefusedElementTree.parse(source)
-    except (ParseError, DefusedXmlException, OSError) as exc:
+        parsed = _read_xml(source)
+    except (
+        ParseError, DefusedXmlException, OSError, BadZipFile,
+        RuntimeError, NotImplementedError,
+    ) as exc:
         raise WellioError(f"Could not read WITSML file {source}: {exc}") from exc
 
     root = parsed.getroot()

@@ -111,14 +111,16 @@ machine formats preserve row positions, native sample order, shape,
 dimensions, coordinates, units, and missing values for reliable handoff to
 Python, JavaScript, or an AI agent.
 
-Detect a file format from its extension without reading it:
+Use the detect command to identify the file format.
 
 ```powershell
 wellio detect example.las
 ```
 
-Supported extensions are `.las`, `.dlis`, `.witsml`, and `.xml`. Wellio reads
-LAS, DLIS RP66v1, and offline WITSML 1.4.1.1 log documents.
+Wellio reads LAS, DLIS RP66v1, and offline WITSML 1.4.1.1 log documents. It
+supports `.las`, `.dlis`, `.witsml`, and `.xml`, as well as ZIP archives containing a
+single XML/WITSML log document. See the [CLI reference](docs/CLI.md#current-format-support)
+for ZIP detection and missing curve types.
 
 ## Python API
 

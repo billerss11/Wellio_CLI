@@ -5,8 +5,8 @@ This document describes the public command-line interface. Run `wellio
 
 ## Current Format Support
 
-The `detect` command recognizes these filename extensions without reading the
-file:
+The `detect` command uses the filename extension. For `.zip`, it also checks the
+archive for XML/WITSML members.
 
 | Extension | Reported format |
 | --- | --- |
@@ -14,11 +14,18 @@ file:
 | `.dlis` | `dlis` |
 | `.witsml` | `witsml` |
 | `.xml` | `witsml` |
+| `.zip` containing an XML/WITSML member | `witsml` |
 | Anything else | `unknown` |
 
 Extension matching is case-insensitive. Reading commands support LAS, DLIS
 RP66v1, and offline WITSML 1.4.1.1 `logs` XML files. An `.xml` extension is
 only a routing hint; reading still validates the WITSML namespace and version.
+
+A ZIP archive with a `.zip`, `.xml`, or `.witsml` extension must contain exactly one
+XML/WITSML file. Wellio reads it directly from the archive. If a curve's
+`typeLogData` is missing or blank, Wellio emits a warning, marks the type as
+`unknown`, and preserves non-null curve values as text. JSON inspection lists
+the affected curves in `missing_type_log_data`.
 
 ## Invocation
 
