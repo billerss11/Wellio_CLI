@@ -10,8 +10,8 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "defusedxml>=0.7.1,<0.8",
-    "dlisio>=1.0.4,<2",
-    "lasio>=0.32,<0.33",
+    "dlisio>=1.0.5,<2",
+    "lasio>=0.34,<0.35",
     "pandas>=3.0,<4",
     "pyarrow>=18,<26",
     "typer>=0.12",
